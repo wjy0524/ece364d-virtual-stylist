@@ -1,23 +1,15 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { Button, COLORS, Heading, Page, s } from '../components/ui';
-import { categoryEmoji } from '../data/sample';
+import { Button, Chip, COLORS, Heading, Label, Page, s } from '../../components/ui';
+import { categoryEmoji } from '../../data/sample';
 import {
   getRecommendations, getSavedOutfits, Outfit, rateOutfit, RecommendationResult, saveOutfit, unsaveOutfit,
-} from '../lib/api';
-import { useAuth } from '../lib/auth-context';
+} from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
 
 const OCCASIONS = ['All', 'Everyday', 'Work', 'Formal', 'Weekend', 'Going out'];
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={{ backgroundColor: active ? COLORS.accent : 'white', paddingHorizontal: 12, paddingVertical: 9, borderRadius: 14 }}>
-      <Text style={{ color: active ? 'white' : COLORS.ink }}>{label}</Text>
-    </Pressable>
-  );
-}
 
 function OutfitCard({ outfit, saved, rating, busy, onSave, onRate }: {
   outfit: Outfit; saved: boolean; rating?: boolean | null; busy: boolean;
@@ -28,20 +20,20 @@ function OutfitCard({ outfit, saved, rating, busy, onSave, onRate }: {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {outfit.items.map(item => (
           <View key={item.id} style={{ width: '31%' }}>
-            <View style={{ height: 90, backgroundColor: COLORS.cream, borderRadius: 10, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ aspectRatio: 3 / 4, backgroundColor: COLORS.surface, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
               {item.image_url
-                ? <Image source={{ uri: item.image_url }} style={{ width: '100%', height: '100%' }} />
+                ? <Image source={{ uri: item.image_url }} style={{position:'absolute',top:0,left:0,right:0,bottom:0}} resizeMode="cover" />
                 : <Text style={{ fontSize: 34 }}>{categoryEmoji[item.category] || '👚'}</Text>}
             </View>
-            <Text numberOfLines={1} style={{ marginTop: 5, fontWeight: '700', color: COLORS.ink, textTransform: 'capitalize' }}>
+            <Text numberOfLines={1} style={{ marginTop: 6, fontSize: 12, color: COLORS.muted, textTransform: 'capitalize' }}>
               {String(item.name || item.subcategory || item.category)}
             </Text>
           </View>
         ))}
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }}>
-        <Text style={{ color: COLORS.muted }}>{outfit.occasion}</Text>
-        <Text style={{ color: COLORS.accent, fontWeight: '800' }}>Rank {Number(outfit.ranking_score).toFixed(1)} / 100</Text>
+        <Label>{outfit.occasion}</Label>
+        <Text style={{ color: COLORS.muted, fontSize: 12 }}>{Number(outfit.ranking_score).toFixed(0)}% match</Text>
       </View>
       <Text style={{ color: COLORS.ink, marginTop: 8, lineHeight: 20 }}>{outfit.explanation}</Text>
       {outfit.score_breakdown ? (
@@ -49,10 +41,10 @@ function OutfitCard({ outfit, saved, rating, busy, onSave, onRate }: {
           Occasion {outfit.score_breakdown.occasion}% · Style {outfit.score_breakdown.style}% · Color {outfit.score_breakdown.color}% · Variety {outfit.score_breakdown.diversity}%
         </Text>
       ) : null}
-      <Button label={saved ? 'Saved ✓ (tap to remove)' : 'Save look'} secondary={saved} loading={busy} onPress={onSave} />
+      <Button label={saved ? 'Saved ✓' : 'Save look'} secondary={saved} loading={busy} onPress={onSave} />
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}><Button label="👍 Helpful" secondary={rating !== true} disabled={busy} onPress={() => onRate(true)} /></View>
-        <View style={{ flex: 1 }}><Button label="👎 Not helpful" secondary={rating !== false} disabled={busy} onPress={() => onRate(false)} /></View>
+        <View style={{ flex: 1 }}><Button label="Helpful" secondary={rating !== true} disabled={busy} onPress={() => onRate(true)} /></View>
+        <View style={{ flex: 1 }}><Button label="Not for me" secondary={rating !== false} disabled={busy} onPress={() => onRate(false)} /></View>
       </View>
     </View>
   );
@@ -125,11 +117,11 @@ export default function Recommendations() {
     }
   }
 
-  if (authLoading) return <Page><ActivityIndicator /></Page>;
+  if (authLoading) return <Page safeTop><ActivityIndicator /></Page>;
   if (!session) {
     return (
-      <Page>
-        <Heading title="Outfit Recommendations" sub="Sign in to get outfits built from your own closet." />
+      <Page safeTop>
+        <Heading eyebrow="Outfits" title="Looks from your closet" sub="Sign in to get outfits built from what you own." />
         <Button label="Create Account / Log In" onPress={() => router.push('/auth')} />
       </Page>
     );
@@ -142,24 +134,24 @@ export default function Recommendations() {
   );
 
   return (
-    <Page>
-      <Heading title="Looks made for you" sub="Outfit ideas built from pieces you actually own." />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 18 }}>
+    <Page safeTop>
+      <Heading eyebrow="Outfits" title="Looks for you" sub="Built from pieces you actually own." />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
         {OCCASIONS.map(o => <Chip key={o} label={o} active={occasion === o} onPress={() => setOccasion(o)} />)}
       </View>
 
-      {loading ? <ActivityIndicator color={COLORS.accent} /> : null}
+      {loading ? <ActivityIndicator color={COLORS.ink} /> : null}
       {error ? (
         <View style={s.card}>
-          <Text style={{ color: '#A32929', fontWeight: '700' }}>Something went wrong</Text>
+          <Text style={{ color: COLORS.danger, fontWeight: '600' }}>Something went wrong</Text>
           <Text style={{ marginTop: 8, color: COLORS.muted }}>{error}</Text>
           <Button label="Retry" onPress={() => void load()} />
         </View>
       ) : null}
 
       {!loading && data?.metadata_missing.length ? (
-        <View style={[s.card, { backgroundColor: COLORS.cream }]}>
-          <Text style={{ fontWeight: '700', color: COLORS.ink, marginBottom: 6 }}>Some wardrobe details are missing</Text>
+        <View style={[s.card, { backgroundColor: COLORS.surface, borderWidth: 0 }]}>
+          <Text style={{ fontWeight: '600', color: COLORS.ink, marginBottom: 6 }}>Some wardrobe details are missing</Text>
           {data.metadata_missing.map(note => <Text key={note} style={{ color: COLORS.muted, marginTop: 3 }}>• {note}</Text>)}
         </View>
       ) : null}
@@ -169,7 +161,7 @@ export default function Recommendations() {
 
       {!loading && !error && data && outfits.length === 0 ? (
         <View style={s.card}>
-          <Text style={{ fontSize: 17, fontWeight: '700', color: COLORS.ink }}>No complete looks yet</Text>
+          <Text style={{ fontSize: 17, fontWeight: '500', color: COLORS.ink }}>No complete looks yet</Text>
           <Text style={{ color: COLORS.muted, marginTop: 8 }}>{data.message || 'Add clothing to your closet to get outfit recommendations.'}</Text>
           <Button label="+ Upload Clothing" onPress={() => router.push('/add-item')} />
         </View>
@@ -177,12 +169,11 @@ export default function Recommendations() {
 
       {!loading && saved.length ? (
         <>
-          <Text style={{ fontSize: 20, fontWeight: '800', color: COLORS.ink, marginTop: 18, marginBottom: 12 }}>Saved looks</Text>
+          <Label style={{ marginTop: 22, marginBottom: 12 }}>Saved looks</Label>
           {saved.map(o => card(o, `saved-${o.id}`))}
         </>
       ) : null}
 
-      <Button label="My Closet" secondary onPress={() => router.push('/closet')} />
     </Page>
   );
 }

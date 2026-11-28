@@ -2,15 +2,14 @@ import React from 'react';
 import { Stack } from 'expo-router';
 import { AuthProvider } from '../lib/auth-context';
 import { COLORS } from '../components/ui';
+
+// Tabs are the base layer; the screens below open on top of them and close with router.back().
 export default function RootLayout() {
-  return <AuthProvider><Stack screenOptions={{headerStyle:{backgroundColor:COLORS.bg},headerTintColor:COLORS.ink,headerShadowVisible:false,contentStyle:{backgroundColor:COLORS.bg}}}>
-    <Stack.Screen name="index" options={{title:'Virtual Stylist',headerShown:false}} />
-    <Stack.Screen name="auth" options={{title:'Account'}} />
+  return <AuthProvider><Stack screenOptions={{headerStyle:{backgroundColor:COLORS.bg},headerTintColor:COLORS.ink,headerTitleStyle:{fontWeight:'600',fontSize:16},headerShadowVisible:false,headerBackButtonDisplayMode:'minimal',contentStyle:{backgroundColor:COLORS.bg}}}>
+    <Stack.Screen name="(tabs)" options={{headerShown:false}} />
+    <Stack.Screen name="auth" options={{title:'Account',presentation:'modal'}} />
     <Stack.Screen name="onboarding" options={{title:'Your Style'}} />
-    <Stack.Screen name="closet" options={{title:'My Closet'}} />
-    <Stack.Screen name="add-item" options={{title:'Add Clothing'}} />
-    <Stack.Screen name="item-details" options={{title:'Item Details'}} />
-    <Stack.Screen name="recommendations" options={{title:'Recommendations'}} />
-    <Stack.Screen name="shopping" options={{title:'Shopping'}} />
+    <Stack.Screen name="add-item" options={{title:'Add Item',presentation:'modal'}} />
+    <Stack.Screen name="item-details" options={{title:''}} />
   </Stack></AuthProvider>;
 }
