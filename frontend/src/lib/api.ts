@@ -100,3 +100,43 @@ export function rateOutfit(o: Outfit, helpful: boolean) {
 export function savePreferences(input: { aesthetics: string[]; preferred_fits: string[]; occasions: string[]; disliked_items: string[] }) {
   return apiRequest<unknown>('/api/me/preferences', { method: 'PUT', body: JSON.stringify(input) });
 }
+
+// ---- Shopping links (W5) + size recommendation (W6) ----
+export type Product = {
+  id: string; url: string; retailer?: string | null;
+  name?: string | null; brand?: string | null; category?: Category | null;
+  image_url?: string | null; price?: number | null; currency?: string | null;
+  available_sizes: string[]; size_chart?: unknown;
+  import_status: 'pending' | 'imported' | 'manual' | 'failed';
+  import_error?: string | null; created_at?: string;
+};
+export type SizeRecommendation = {
+  recommended_size: string | null;
+  confidence: 'high' | 'medium' | 'low' | 'none';
+  method: 'size_chart' | 'closet' | 'general_guide' | 'none';
+  reason: string; available_sizes: string[];
+};
+export function formatPrice(p: Pick<Product, 'price' | 'currency'>) {
+  if (p.price == null) return null;
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: p.currency || 'USD' }).format(p.price);
+  } catch {
+    return `${p.price} ${p.currency || ''}`.trim();
+  }
+}
+export const getProducts = () => apiRequest<Product[]>('/api/products');
+export const getProduct = (id: string) => apiRequest<Product>(`/api/products/${encodeURIComponent(id)}`);
+export const addProduct = (url: string) => apiRequest<Product>('/api/products', { method: 'POST', body: JSON.stringify({ url }) });
+export const reimportProduct = (id: string) => apiRequest<Product>(`/api/products/${encodeURIComponent(id)}/reimport`, { method: 'POST' });
+export function updateProduct(id: string, changes: Partial<Pick<Product, 'name' | 'brand' | 'category' | 'price' | 'available_sizes'>>) {
+  return apiRequest<Product>(`/api/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) });
+}
+export const deleteProduct = (id: string) => apiRequest<null>(`/api/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const getSizeRecommendation = (id: string) =>
+  apiRequest<SizeRecommendation>(`/api/products/${encodeURIComponent(id)}/size-recommendation`);
+
+// ---- Profile: body measurements, stored in cm ----
+export type Measurements = Partial<Record<'height' | 'chest' | 'waist' | 'hips' | 'inseam' | 'shoulders' | 'sleeve' | 'foot_length', number>>;
+export const getMe = () => apiRequest<{ email: string | null; profile: { measurements?: Measurements } | null }>('/api/me');
+export const saveMeasurements = (measurements: Measurements) =>
+  apiRequest<unknown>('/api/me', { method: 'PATCH', body: JSON.stringify({ measurements }) });

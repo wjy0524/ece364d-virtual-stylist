@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl
@@ -33,9 +33,13 @@ FitIssueArea = Literal[
 ]
 
 
+MeasurementArea = Literal["height", "chest", "waist", "hips", "inseam", "shoulders", "sleeve", "foot_length"]
+
+
 class ProfileUpdate(BaseModel):
     display_name: str | None = None
-    measurements: dict[str, float] | None = None
+    # centimeters, e.g. {"chest": 96, "waist": 81}
+    measurements: dict[MeasurementArea, Annotated[float, Field(gt=0, lt=300)]] | None = None
 
 
 class StylePreferences(BaseModel):
@@ -105,3 +109,17 @@ class RecommendationFeedbackRequest(OutfitAction):
 
 class LinkedProductCreate(BaseModel):
     url: HttpUrl
+
+
+class LinkedProductUpdate(BaseModel):
+    """Manual fixes when an import missed something (or the store blocked it)."""
+
+    name: str | None = Field(default=None, max_length=300)
+    brand: str | None = Field(default=None, max_length=120)
+    category: Category | None = None
+    image_url: HttpUrl | None = None
+    available_sizes: list[str] | None = Field(default=None, max_length=40)
+    price: float | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    # {"unit": "in" | "cm", "sizes": {"M": {"chest": [38, 40], "waist": [32, 34]}}}
+    size_chart: dict[str, Any] | None = None

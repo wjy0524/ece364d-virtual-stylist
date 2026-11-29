@@ -28,7 +28,7 @@ export default function Auth() {
     finally{setBusy(false);}
   }
   return <Page><Heading title={mode==='signup'?'Create your account':'Welcome back'} sub="Your closet stays private to you."/>
-    {session?<><Text style={{fontSize:18,color:COLORS.ink,marginBottom:16}}>Signed in as {session.user.email}</Text><Button label="Open closet" onPress={()=>goToTab('/closet')}/><Button label="Log Out" secondary onPress={async()=>{const {error}=await supabase.auth.signOut();if(error)Alert.alert('Error',error.message)}}/></>:<>
+    {session?<><Text style={{fontSize:18,color:COLORS.ink,marginBottom:16}}>Signed in as {session.user.email}</Text><Button label="Open closet" onPress={()=>goToTab('/closet')}/><Button label="Log Out" secondary onPress={async()=>{const {error}=await supabase.auth.signOut();if(!error)return;const local=await supabase.auth.signOut({scope:'local'});if(local.error)Alert.alert('Error',local.error.message)}}/></>:<>
       <View style={{flexDirection:'row',gap:10,marginBottom:20}}><View style={{flex:1}}><Button label="Sign Up" secondary={mode!=='signup'} onPress={()=>setMode('signup')}/></View><View style={{flex:1}}><Button label="Log In" secondary={mode!=='login'} onPress={()=>setMode('login')}/></View></View>
       <Field label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address"/>
       <Field label="Password" value={password} onChangeText={setPassword} placeholder="At least 6 characters" secureTextEntry/>

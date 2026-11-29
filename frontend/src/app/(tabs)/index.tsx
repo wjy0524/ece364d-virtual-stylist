@@ -8,7 +8,7 @@ import { supabase } from '../../lib/supabase';
 const SECTIONS: { title: string; sub: string; to: Href }[] = [
   { title: 'Closet', sub: 'Everything you own, in one place', to: '/closet' },
   { title: 'Outfits', sub: 'Looks built from your closet', to: '/recommendations' },
-  { title: 'Shop', sub: 'Pieces that work with what you have', to: '/shopping' },
+  { title: 'Shop', sub: 'Paste a link, get your size', to: '/shopping' },
 ];
 
 export default function Home() {
@@ -21,7 +21,7 @@ export default function Home() {
         {session ? `Hi, ${name}.` : 'Dress from\nwhat you own.'}
       </Text>
       <Text style={[s.sub, { marginBottom: 28 }]}>
-        {session ? 'What are we wearing today?' : 'Photograph your clothes, get outfits from your own closet, and shop for what fits.'}
+        {session ? 'What are we wearing today?' : 'Photograph your clothes, get outfits from your own closet, and buy the right size.'}
       </Text>
 
       {loading ? null : session ? (
@@ -46,8 +46,19 @@ export default function Home() {
               <Text style={{ fontSize: 17, fontWeight: '500', color: COLORS.ink }}>Style preferences</Text>
               <Text style={{ fontSize: 18, color: COLORS.faint }}>›</Text>
             </Pressable>
+            <Pressable onPress={() => router.push('/measurements')} style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]}>
+              <Text style={{ fontSize: 17, fontWeight: '500', color: COLORS.ink }}>Measurements</Text>
+              <Text style={{ fontSize: 18, color: COLORS.faint }}>›</Text>
+            </Pressable>
             <Pressable
-              onPress={async () => { const { error } = await supabase.auth.signOut(); if (error) Alert.alert('Logout failed', error.message); }}
+              onPress={async () => {
+                // signOut() also revokes the session on Supabase; if that request fails
+                // (offline, expired token) still clear the session on this device.
+                const { error } = await supabase.auth.signOut();
+                if (!error) return;
+                const local = await supabase.auth.signOut({ scope: 'local' });
+                if (local.error) Alert.alert('Logout failed', local.error.message);
+              }}
               style={({ pressed }) => [s.row, { borderBottomWidth: 0 }, pressed && { opacity: 0.6 }]}>
               <Text style={{ fontSize: 15, color: COLORS.muted }}>Log out</Text>
             </Pressable>

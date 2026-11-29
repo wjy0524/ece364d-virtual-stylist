@@ -4,8 +4,9 @@ supabase==2.33.0
 pydantic-settings==2.16.1
 PyJWT[crypto]==2.15.1
 python-multipart==0.0.32
+Pillow>=10,<12  # shrink uploaded photos
 -e ../ai
+httpx==0.28.1  # product link import
 
 # dev
 pytest==9.1.1
-httpx==0.28.1
