@@ -82,7 +82,7 @@ All `/api/*` routes need `Authorization: Bearer <supabase access token>`.
 | POST | `/api/items/{id}/image` | upload photo (multipart `file`, ≤10 MB) |
 | GET / POST | `/api/items/{id}/fit-feedback` | read fit history for an item / add feedback |
 | PUT | `/api/items/{id}/fit-feedback/{feedback_id}` | edit an existing fit feedback entry |
-| GET / POST | `/api/products` | list links / paste a link: the page is fetched and its name, brand, image, price, sizes and category are imported. The link is always saved; when a store blocks reading, `import_status` is `failed` and `import_error` says why |
+| GET / POST | `/api/products` | list links / paste a link: the page is fetched and its name, brand, image, price, sizes and category are imported. If nothing can be read (store blocks it, no product data), nothing is saved and it returns 422 `{code: "import_failed", message}`. Send `manual: true` with `name` (plus optional brand, category, sizes, price) to save it without fetching (`import_status` = `manual`) |
 | GET / PATCH / DELETE | `/api/products/{id}` | read / fix details by hand (name, brand, category, sizes, price, size chart) / remove |
 | POST | `/api/products/{id}/reimport` | try the import again |
 | GET | `/api/products/{id}/size-recommendation` | recommended size + confidence + one-line reason |

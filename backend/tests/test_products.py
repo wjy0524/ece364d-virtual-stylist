@@ -16,6 +16,8 @@ from app.product_import import (
     shopify_product_url,
 )
 from app.size_recommender import ordered_sizes, recommend_size
+from app.deps import get_db
+from app.main import app
 from tests.test_api import client, make_token
 
 AUTH = {"Authorization": f"Bearer {make_token()}"}
@@ -114,6 +116,56 @@ def test_product_routes_require_login():
     assert client.get("/api/products").status_code == 401
     assert client.post("/api/products", json={"url": "https://example.com"}).status_code == 401
     assert client.get("/api/products/abc/size-recommendation").status_code == 401
+
+
+def test_failed_import_saves_nothing(monkeypatch):
+    def blocked(url):
+        raise ProductImportError("The store blocked us.")
+
+    monkeypatch.setattr("app.routers.products.import_product", blocked)
+    res = client.post("/api/products", json={"url": "https://store.example.com/p/1"}, headers=AUTH)
+    # db is None in tests, so reaching an insert would have crashed with a 500
+    assert res.status_code == 422
+    assert res.json()["detail"] == {"code": "import_failed", "message": "The store blocked us."}
+
+
+def test_manual_product_needs_a_name():
+    res = client.post("/api/products", json={"url": "https://store.example.com/p/1", "manual": True}, headers=AUTH)
+    assert res.status_code == 422
+
+
+def test_manual_product_is_saved_without_fetching(monkeypatch):
+    def no_fetch(url):
+        raise AssertionError("manual products must not be fetched")
+
+    inserted = {}
+
+    class FakeTable:
+        def insert(self, row):
+            inserted.update(row)
+            return self
+
+        def execute(self):
+            return type("R", (), {"data": [{"id": "p1", **inserted}]})()
+
+    class FakeDB:
+        def table(self, name):
+            assert name == "linked_products"
+            return FakeTable()
+
+    monkeypatch.setattr("app.routers.products.import_product", no_fetch)
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: FakeDB())
+    res = client.post(
+        "/api/products",
+        json={"url": "https://www.levi.com/p/501", "manual": True, "name": "501 Jeans",
+              "category": "bottom", "available_sizes": ["30", "32"]},
+        headers=AUTH,
+    )
+    assert res.status_code == 201
+    assert inserted["import_status"] == "manual"
+    assert inserted["name"] == "501 Jeans" and inserted["available_sizes"] == ["30", "32"]
+    assert inserted["retailer"] == "www.levi.com"
+    assert "brand" not in inserted
 
 
 def test_product_update_validates_category():

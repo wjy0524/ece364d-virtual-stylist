@@ -1,8 +1,8 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Button, COLORS, Heading, Label, Page, s } from '../../components/ui';
-import { addProduct, formatPrice, getProducts, Product } from '../../lib/api';
+import { addProduct, formatPrice, getProducts, importFailure, Product } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { categoryEmoji } from '../../data/sample';
 
@@ -13,7 +13,6 @@ export default function Shopping() {
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     if (!session) return;
@@ -29,14 +28,21 @@ export default function Shopping() {
     if (!link) return;
     if (!/^https?:\/\//i.test(link)) link = `https://${link}`;
     Keyboard.dismiss();
-    setAdding(true); setError(''); setNotice('');
+    setAdding(true); setError('');
     try {
       const saved = await addProduct(link);
       setUrl('');
       setProducts(prev => [saved, ...prev]);
-      if (saved.import_error) setNotice(`Saved the link. ${saved.import_error}`);
       router.push({ pathname: '/product', params: { id: saved.id } });
     } catch (e) {
+      const failed = importFailure(e);
+      if (failed) {
+        Alert.alert("Couldn't get details from this store", `${failed}\n\nAdd them yourself?`, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Add manually', onPress: () => { setUrl(''); router.push({ pathname: '/add-product', params: { url: link } }); } },
+        ]);
+        return;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg.includes('422') ? "That doesn't look like a web link." : msg);
     } finally { setAdding(false); }
@@ -77,7 +83,6 @@ export default function Shopping() {
         </Pressable>
       </View>
       {adding ? <Text style={{ color: COLORS.muted, fontSize: 13 }}>Reading the product page…</Text> : null}
-      {notice ? <Text style={{ color: COLORS.muted, fontSize: 13 }}>{notice}</Text> : null}
       {error ? <Text style={{ color: COLORS.danger, fontSize: 13 }}>{error}</Text> : null}
 
       <View style={{ marginTop: 28 }}>

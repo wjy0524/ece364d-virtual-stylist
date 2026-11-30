@@ -31,6 +31,10 @@ export type ClosetItem = {
 const base = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/$/, '');
 export const apiBase = base;
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public detail: unknown) { super(message); }
+}
+
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!base) throw new Error('Missing EXPO_PUBLIC_API_URL in frontend/.env.local');
   const { data: { session } } = await supabase.auth.getSession();
@@ -50,7 +54,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
   if (!response.ok) {
     const detail = body && typeof body === 'object' ? (body.detail ?? body.message ?? body) : body;
-    throw new Error(`API ${response.status} ${path}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
+    throw new ApiError(`API ${response.status} ${path}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`, response.status, detail);
   }
   return body as T;
 }
@@ -127,8 +131,17 @@ export function formatPrice(p: Pick<Product, 'price' | 'currency'>) {
 export const getProducts = () => apiRequest<Product[]>('/api/products');
 export const getProduct = (id: string) => apiRequest<Product>(`/api/products/${encodeURIComponent(id)}`);
 export const addProduct = (url: string) => apiRequest<Product>('/api/products', { method: 'POST', body: JSON.stringify({ url }) });
+export type ProductDetails = Partial<Pick<Product, 'name' | 'brand' | 'category' | 'price' | 'available_sizes'>>;
+export const addManualProduct = (url: string, details: ProductDetails) =>
+  apiRequest<Product>('/api/products', { method: 'POST', body: JSON.stringify({ url, manual: true, ...details }) });
+/** The message when the backend couldn't read a product page (nothing was saved), else null. */
+export function importFailure(e: unknown): string | null {
+  if (!(e instanceof ApiError) || e.status !== 422) return null;
+  const d = e.detail as { code?: string; message?: string } | null;
+  return d && typeof d === 'object' && d.code === 'import_failed' ? d.message || 'No product details found.' : null;
+}
 export const reimportProduct = (id: string) => apiRequest<Product>(`/api/products/${encodeURIComponent(id)}/reimport`, { method: 'POST' });
-export function updateProduct(id: string, changes: Partial<Pick<Product, 'name' | 'brand' | 'category' | 'price' | 'available_sizes'>>) {
+export function updateProduct(id: string, changes: ProductDetails) {
   return apiRequest<Product>(`/api/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) });
 }
 export const deleteProduct = (id: string) => apiRequest<null>(`/api/products/${encodeURIComponent(id)}`, { method: 'DELETE' });

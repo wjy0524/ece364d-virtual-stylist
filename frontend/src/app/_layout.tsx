@@ -12,6 +12,7 @@ export default function RootLayout() {
     <Stack.Screen name="add-item" options={{title:'Add Item',presentation:'modal'}} />
     <Stack.Screen name="item-details" options={{title:''}} />
     <Stack.Screen name="product" options={{title:''}} />
+    <Stack.Screen name="add-product" options={{title:'Add Product',presentation:'modal'}} />
     <Stack.Screen name="measurements" options={{title:'Measurements',presentation:'modal'}} />
   </Stack></AuthProvider>;
 }

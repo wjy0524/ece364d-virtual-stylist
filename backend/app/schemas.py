@@ -1,7 +1,7 @@
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 Category = Literal["top", "bottom", "dress", "layer", "shoes", "accessory"]
 GarmentCut = Literal["fitted", "slim", "regular", "relaxed", "oversized"]
@@ -107,19 +107,32 @@ class RecommendationFeedbackRequest(OutfitAction):
     helpful: bool
 
 
-class LinkedProductCreate(BaseModel):
-    url: HttpUrl
-
-
-class LinkedProductUpdate(BaseModel):
-    """Manual fixes when an import missed something (or the store blocked it)."""
-
+class ProductDetails(BaseModel):
     name: str | None = Field(default=None, max_length=300)
     brand: str | None = Field(default=None, max_length=120)
     category: Category | None = None
-    image_url: HttpUrl | None = None
     available_sizes: list[str] | None = Field(default=None, max_length=40)
     price: float | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
+
+
+class LinkedProductCreate(ProductDetails):
+    """By default the details are imported from the page. With `manual`, the
+    user typed them in after an import failed; nothing is fetched."""
+
+    url: HttpUrl
+    manual: bool = False
+
+    @model_validator(mode="after")
+    def manual_needs_a_name(self):
+        if self.manual and not (self.name or "").strip():
+            raise ValueError("name is required when adding a product manually")
+        return self
+
+
+class LinkedProductUpdate(ProductDetails):
+    """Manual fixes when an import missed something."""
+
+    image_url: HttpUrl | None = None
     # {"unit": "in" | "cm", "sizes": {"M": {"chest": [38, 40], "waist": [32, 34]}}}
     size_chart: dict[str, Any] | None = None

@@ -53,11 +53,19 @@ def list_products(db: Client = Depends(get_db)):
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def link_product(body: LinkedProductCreate, user: CurrentUser = Depends(get_current_user), db: Client = Depends(get_db)):
     url = str(body.url)
-    columns, error = await _run_import(url)
+    if body.manual:
+        details = body.model_dump(mode="json", exclude={"url", "manual"}, exclude_none=True)
+        columns = {**details, "import_status": "manual"}
+    else:
+        columns, error = await _run_import(url)
+        if error:
+            # Nothing is saved; the app offers to add the details by hand instead.
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, {"code": "import_failed", "message": error}
+            )
     row = {"user_id": user.id, "url": url, "retailer": body.url.host, **columns}
     saved = db.table("linked_products").insert(row).execute().data[0]
-    # Always save the link; the app shows `import_error` and lets the user fill in details.
-    return {**saved, "import_error": error}
+    return {**saved, "import_error": None}
 
 
 @router.get("/{product_id}")
