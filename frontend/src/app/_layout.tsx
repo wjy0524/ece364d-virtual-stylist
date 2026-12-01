@@ -11,6 +11,8 @@ export default function RootLayout() {
     <Stack.Screen name="onboarding" options={{title:'Your Style'}} />
     <Stack.Screen name="add-item" options={{title:'Add Item',presentation:'modal'}} />
     <Stack.Screen name="item-details" options={{title:''}} />
+    <Stack.Screen name="edit-item" options={{title:'Edit Item',presentation:'modal'}} />
+    <Stack.Screen name="fit-feedback" options={{title:'Fit',presentation:'modal'}} />
     <Stack.Screen name="product" options={{title:''}} />
     <Stack.Screen name="add-product" options={{title:'Add Product',presentation:'modal'}} />
     <Stack.Screen name="measurements" options={{title:'Measurements',presentation:'modal'}} />

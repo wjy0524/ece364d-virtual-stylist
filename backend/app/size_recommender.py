@@ -182,7 +182,10 @@ def from_closet(
         if pos is None:
             continue
         fb = feedback_by_item.get(item["id"], [])
-        shift = mean(FIT_SHIFT.get(f.get("overall_fit"), 0.0) for f in fb) if fb else 0.0
+        # Newest note wins: "Update fit" in the app replaces how the item fits now
+        # (e.g. it shrank), so older notes shouldn't outvote it.
+        latest = max(fb, key=lambda f: f.get("created_at") or "") if fb else None
+        shift = FIT_SHIFT.get(latest.get("overall_fit"), 0.0) if latest else 0.0
         used_feedback = used_feedback or bool(fb)
         points.append(pos + shift)
         shifts.append(shift)

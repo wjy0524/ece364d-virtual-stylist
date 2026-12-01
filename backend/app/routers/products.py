@@ -119,7 +119,7 @@ def size_recommendation(product_id: str, user: CurrentUser = Depends(get_current
         )
         ids = [i["id"] for i in owned if i.get("size_label")]
         if ids:
-            rows = db.table("fit_feedback").select("item_id, overall_fit").in_("item_id", ids).execute().data
+            rows = db.table("fit_feedback").select("item_id, overall_fit, created_at").in_("item_id", ids).execute().data
             for r in rows:
                 feedback.setdefault(r["item_id"], []).append(r)
     return recommend_size(product, measurements, owned, feedback)

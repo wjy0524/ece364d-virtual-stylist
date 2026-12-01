@@ -25,7 +25,9 @@ The backend must be started with `--host 0.0.0.0` for a phone to reach it.
 src/app/(tabs)/        bottom tabs: Home, Closet, Outfits, Shop
 src/app/*.tsx          screens opened on top of the tabs:
                        auth, onboarding, add-item, item-details,
-                       product (size recommendation), measurements
+                       edit-item, fit-feedback, product (size
+                       recommendation), add-product, measurements
+src/data/fit.ts        fit labels and the problem areas per category
 src/components/ui.tsx  shared look: colors, Page, Heading, Button, Chip, Field
 src/lib/api.ts         every backend call
 src/lib/supabase.ts    Supabase Auth client
