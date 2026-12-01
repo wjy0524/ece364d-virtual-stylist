@@ -70,6 +70,21 @@ export function createItem({ tag_size, ...input }: { category: Category; subcate
   // The backend field is `size_label`; unknown fields like `tag_size` are silently dropped.
   return apiRequest<ClosetItem>('/api/items', { method: 'POST', body: JSON.stringify({ ...input, size_label: tag_size }) });
 }
+export type ItemChanges = { category?: Category; subcategory?: string; color?: string; brand?: string; size_label?: string };
+export const updateItem = (id: string, changes: ItemChanges) =>
+  apiRequest<ClosetItem>(`/api/items/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) });
+export const deleteItem = (id: string) => apiRequest<null>(`/api/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// ---- Fit feedback (feeds the closet-based size recommendation) ----
+export type OverallFit = 'too_small' | 'slightly_tight' | 'fits_well' | 'slightly_loose' | 'too_large' | 'fits_as_desired';
+export type FitIssueKind = 'tight' | 'loose' | 'short' | 'long';
+export type FitIssue = { area: string; issue: FitIssueKind };
+export type FitFeedback = { id: string; overall_fit: OverallFit; issues: FitIssue[]; notes?: string | null; created_at?: string };
+export const getFitFeedback = (itemId: string) =>
+  apiRequest<FitFeedback[]>(`/api/items/${encodeURIComponent(itemId)}/fit-feedback`);
+export const addFitFeedback = (itemId: string, body: { overall_fit: OverallFit; issues: FitIssue[]; notes?: string }) =>
+  apiRequest<FitFeedback>(`/api/items/${encodeURIComponent(itemId)}/fit-feedback`, { method: 'POST', body: JSON.stringify(body) });
+
 export type Classification = { top_prediction: { category: Category; subcategory?: string | null } };
 export async function classifyImage(photo: Photo) {
   return apiRequest<Classification>('/api/items/classify', { method: 'POST', body: await photoForm(photo) });

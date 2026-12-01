@@ -175,6 +175,17 @@ def test_product_update_validates_category():
 
 # ------------------------------------------------------------- sizing ---
 
+def test_latest_fit_note_wins():
+    owned = [{"id": "a", "category": "top", "size_label": "M"}]
+    feedback = {"a": [
+        {"overall_fit": "fits_well", "created_at": "2026-11-01T00:00:00Z"},
+        {"overall_fit": "too_small", "created_at": "2026-11-30T00:00:00Z"},
+        {"overall_fit": "fits_well", "created_at": "2026-11-02T00:00:00Z"},
+    ]}
+    rec = recommend_size({"category": "top", "available_sizes": ["S", "M", "L", "XL"]}, {}, owned, feedback)
+    assert rec["recommended_size"] == "L"
+
+
 def test_size_chart_beats_everything_else():
     product = {
         "category": "top",
