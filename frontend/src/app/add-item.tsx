@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { Button, COLORS, Field, Heading, Page } from '../components/ui';
+import { Button, Chip, COLORS, Field, Heading, Page } from '../components/ui';
 import { Category, classifyImage, createItem, uploadItemImage } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
 const categories:Category[]=['top','bottom','dress','layer','shoes','accessory'];
@@ -30,22 +30,21 @@ export default function AddItem(){
         setSavedId(id);
       }
       await uploadItemImage(id,{uri:photo.uri,name:photo.fileName||'clothing.jpg',mimeType:photo.mimeType||'image/jpeg'});
-      Alert.alert('Uploaded','Your clothing photo was saved.');router.replace('/closet');
+      router.back();
     } catch(e){Alert.alert('Upload failed',`${e instanceof Error?e.message:String(e)}\n\n${id?'The item record may already exist. Retry will upload to the same item.':'No item was confirmed created.'}`)}
     finally{setBusy(false)}
   }
   if(!session)return <Page><Heading title="Log in first"/><Button label="Go to Login" onPress={()=>router.replace('/auth')}/></Page>;
-  return <Page><Heading title="Add Clothing" sub="Create a closet item, then upload its photo to private storage through FastAPI."/>
+  return <Page><Heading title="Add a piece" sub="Take or choose a photo. We'll suggest the type for you."/>
     <View style={{flexDirection:'row',gap:10}}><View style={{flex:1}}><Button label="Choose Photo" onPress={()=>void pick()}/></View><View style={{flex:1}}><Button label="Take Photo" secondary onPress={()=>void camera()}/></View></View>
-    {photo?<Image source={{uri:photo.uri}} style={{height:220,width:'100%',borderRadius:14,marginVertical:18}} resizeMode="contain"/>:<View style={{height:160,backgroundColor:COLORS.cream,borderRadius:14,alignItems:'center',justifyContent:'center',marginVertical:18}}><Text style={{color:COLORS.muted}}>No photo selected</Text></View>}
+    {photo?<Image source={{uri:photo.uri}} style={{height:260,width:'100%',borderRadius:6,marginVertical:18,backgroundColor:COLORS.surface}} resizeMode="contain"/>:<View style={{height:160,backgroundColor:COLORS.surface,borderRadius:6,alignItems:'center',justifyContent:'center',marginVertical:18}}><Text style={{color:COLORS.muted}}>No photo selected</Text></View>}
     {detecting?<Text style={{color:COLORS.muted,marginBottom:12}}>Detecting clothing type…</Text>:detectNote?<Text style={{color:COLORS.muted,marginBottom:12}}>{detectNote}</Text>:null}
-    <Text style={{fontSize:18,fontWeight:'800',marginBottom:12}}>Category</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginBottom:20}}>{categories.map(c=><Pressable key={c} disabled={!!savedId} onPress={()=>setCategory(c)} style={{backgroundColor:c===category?COLORS.accent:'white',padding:12,borderRadius:12}}><Text style={{color:c===category?'white':COLORS.ink,textTransform:'capitalize'}}>{c}</Text></Pressable>)}</View>
+    <Text style={{fontSize:12,fontWeight:'600',color:COLORS.muted,letterSpacing:0.3,marginBottom:10}}>Category</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginBottom:20}}>{categories.map(c=><Chip key={c} label={c} active={c===category} onPress={()=>{if(!savedId)setCategory(c)}}/>)}</View>
     <Field label="Item type (optional)" value={subcategory} onChangeText={setSubcategory} placeholder="T-shirt, jeans, blazer..."/>
     <Field label="Color (optional)" value={color} onChangeText={setColor} placeholder="Black"/>
     <Field label="Brand (optional)" value={brand} onChangeText={setBrand} placeholder="Brand"/>
-    <Field label="Tag Size (optional)" value={size} onChangeText={setSize} placeholder="M"/>
+    <Field label="Size on tag (optional)" value={size} onChangeText={setSize} placeholder="M"/>
     {savedId?<Text style={{color:COLORS.muted}}>Item already created (ID {savedId}). Retrying uploads the image without duplicating the item.</Text>:null}
-    <Button label="Save Clothing & Upload Photo" loading={busy} onPress={()=>void save()}/>
-    <Text style={{color:COLORS.muted,marginTop:15}}>The backend accepts a multipart field called "file" and images up to 10 MB.</Text>
+    <Button label="Save to closet" loading={busy} onPress={()=>void save()}/>
   </Page>;
 }

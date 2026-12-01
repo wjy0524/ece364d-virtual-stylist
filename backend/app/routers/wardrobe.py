@@ -4,6 +4,7 @@ from supabase import Client
 
 from app.config import Settings, get_settings
 from app.deps import CurrentUser, get_classification_user, get_current_user, get_db
+from app.image_processing import shrink_image
 from app.image_utils import with_image_url
 from app.schemas import ClothingItemCreate, ClothingItemUpdate, FitFeedbackCreate, FitFeedbackUpdate
 from virtual_stylist_ai.clothing_classifier import FashionClipClassifier
@@ -100,18 +101,20 @@ async def upload_image(
     db: Client = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
-    _get_item(db, item_id)
-    ext = ALLOWED_IMAGE_TYPES.get(file.content_type or "")
-    if ext is None:
+    previous = _get_item(db, item_id)
+    if file.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Use JPEG, PNG, WEBP or HEIC")
     data = await file.read()
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Image must be 10 MB or smaller")
 
+    data, content_type, ext = await run_in_threadpool(shrink_image, data, file.content_type)
     path = f"{user.id}/{item_id}.{ext}"
-    db.storage.from_(settings.storage_bucket).upload(
-        path, data, {"content-type": file.content_type, "upsert": "true"}
-    )
+    bucket = db.storage.from_(settings.storage_bucket)
+    old_path = previous.get("image_path")
+    bucket.upload(path, data, {"content-type": content_type, "upsert": "true"})
+    if old_path and old_path != path:
+        bucket.remove([old_path])  # e.g. an old .png replaced by the shrunk .jpg
     item = db.table("clothing_items").update({"image_path": path}).eq("id", item_id).execute().data[0]
     return with_image_url(db, item, settings)
 
