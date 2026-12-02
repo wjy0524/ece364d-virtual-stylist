@@ -29,6 +29,7 @@ src/app/*.tsx          screens opened on top of the tabs:
                        recommendation), add-product, measurements
 src/data/fit.ts        fit labels and the problem areas per category
 src/components/ui.tsx  shared look: colors, Page, Heading, Button, Chip, Field
+src/components/intro.tsx  launch screen: logo fades in while the saved login loads
 src/lib/api.ts         every backend call
 src/lib/supabase.ts    Supabase Auth client
 ```

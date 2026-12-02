@@ -99,15 +99,15 @@ Allbirds, Kotn, Outdoor Voices, Taylor Stitch, ...) also expose
 `/products/<handle>.js`, which gives exact sizes and price. Links that resolve
 to private/local addresses are refused, every redirect is re-checked, and pages
 are capped at 3 MB / 8 s. Some large retailers (e.g. Levi's, Madewell) block
-automated requests; those links are saved as `failed` and the app asks the user
-to fill in the details.
+automated requests; for those, nothing is saved and the app offers to enter the
+details by hand (`manual: true`).
 
 ### Size recommendation (`app/size_recommender.py`)
 
 Pure functions, tried in order:
 
 1. **Store size chart** vs. the user's measurements (cm in `profiles.measurements`) - `high` when every measurement falls inside the size's range, otherwise `medium` for the closest size.
-2. **Closet** - sizes the user owns in the same category, shifted by fit feedback (`too_small` +1 size, `slightly_tight` +½, `slightly_loose` -½, `too_large` -1). Works for letter sizes (XS-XXXL, "Medium", "XS - 36") and numeric ones (waist 32, shoe 9.5). `medium` with feedback, `low` without.
+2. **Closet** - sizes the user owns in the same category, shifted by the item's newest fit note (`too_small` +1 size, `slightly_tight` +½, `slightly_loose` -½, `too_large` -1). Works for letter sizes (XS-XXXL, "Medium", "XS - 36") and numeric ones (waist 32, shoe 9.5). `medium` with feedback, `low` without.
 3. **General guide** - a generic chest/waist chart when only measurements exist (`low`).
 
 Otherwise it returns `recommended_size: null` and tells the user what to add.
