@@ -1,73 +1,128 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Chip, COLORS, Field, Heading, Page } from '../components/ui';
-import { getMe, Measurements, saveMeasurements } from '../lib/api';
-
-type Area = keyof Measurements;
-const AREAS: { key: Area; label: string; hint: string }[] = [
-  { key: 'chest', label: 'Chest', hint: 'Around the fullest part' },
-  { key: 'waist', label: 'Waist', hint: 'Where your pants sit' },
-  { key: 'hips', label: 'Hips', hint: 'Around the fullest part' },
-  { key: 'inseam', label: 'Inseam', hint: 'Crotch to ankle' },
-  { key: 'shoulders', label: 'Shoulders', hint: 'Shoulder point to shoulder point' },
-  { key: 'height', label: 'Height', hint: '' },
-];
-const CM = 2.54;
+import { getMe, type Measurements, saveMeasurements } from '../lib/api';
+import { useAuth } from '../lib/auth-context';
+import { useScreenRequests } from '../lib/use-screen-requests';
+import {
+  formatMeasurementValues, MEASUREMENT_FIELDS, mergeMeasurementValues,
+  type MeasurementUnit, type MeasurementValues,
+} from '../lib/measurements';
 
 export default function MeasurementsScreen() {
-  const [unit, setUnit] = useState<'in' | 'cm'>('in');
-  const [values, setValues] = useState<Partial<Record<Area, string>>>({});
+  const { session, loading } = useAuth();
+  if (loading) return <Page><ActivityIndicator color={COLORS.ink} style={{ marginTop: 40 }} /></Page>;
+  if (!session) return (
+    <Page>
+      <Heading title="Your measurements" sub="Sign in to view or change your measurements." />
+      <Button label="Log in" onPress={() => router.push('/auth')} />
+    </Page>
+  );
+
+  // Remount immediately on account changes, before displaying or editing data.
+  return <MeasurementsForm key={session.user.id} userId={session.user.id} />;
+}
+
+function MeasurementsForm({ userId }: { userId: string }) {
+  const requests = useScreenRequests();
+  const [unit, setUnit] = useState<MeasurementUnit>('in');
+  const [values, setValues] = useState<MeasurementValues>({});
   const [stored, setStored] = useState<Measurements>({});
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const active = useRef(false);
+  const loadRequest = useRef(0);
+  const saveRequest = useRef(0);
+  const savingNow = useRef(false);
 
-  // The backend stores centimeters; the form shows whichever unit is picked.
-  function show(m: Measurements, u: 'in' | 'cm') {
-    const out: Partial<Record<Area, string>> = {};
-    for (const { key } of AREAS) {
-      const v = m[key];
-      if (typeof v === 'number') out[key] = String(Math.round((u === 'in' ? v / CM : v) * 10) / 10);
+  const load = useCallback(async () => {
+    const request = ++loadRequest.current;
+    setStatus('loading');
+    setError('');
+    try {
+      const me = await getMe(userId);
+      if (!active.current || request !== loadRequest.current) return;
+      if (!me.profile) throw new Error('Your account profile is unavailable. Please retry loading your measurements.');
+      const measurements = me.profile.measurements ?? {};
+      setStored(measurements);
+      setUnit('in');
+      setValues(formatMeasurementValues(measurements, 'in'));
+      setStatus('ready');
+    } catch (e) {
+      if (!active.current || request !== loadRequest.current) return;
+      setError(e instanceof Error ? e.message : String(e));
+      setStatus('error');
     }
-    setValues(out);
-  }
+  }, [userId]);
 
-  useEffect(() => {
-    getMe()
-      .then(me => { const m = me.profile?.measurements || {}; setStored(m); show(m, unit); })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+  useLayoutEffect(() => {
+    active.current = true;
+    void load();
+    return () => {
+      active.current = false;
+      loadRequest.current += 1;
+      saveRequest.current += 1;
+    };
+  }, [load]);
 
-  function toCm(): Measurements | null {
-    const out: Measurements = {};
-    for (const { key, label } of AREAS) {
-      const raw = (values[key] || '').trim();
-      if (!raw) continue;
-      const n = Number(raw);
-      if (!Number.isFinite(n) || n <= 0) { Alert.alert('Check your numbers', `${label} should be a number.`); return null; }
-      out[key] = Math.round((unit === 'in' ? n * CM : n) * 10) / 10;
+  function switchUnit(next: MeasurementUnit) {
+    if (next === unit || status !== 'ready' || savingNow.current) return;
+    try {
+      const current = mergeMeasurementValues(stored, values, unit);
+      setStored(current);
+      setValues(formatMeasurementValues(current, next));
+      setUnit(next);
+    } catch (e) {
+      // Keep both the unit and text untouched so the invalid field can be fixed.
+      Alert.alert('Check your numbers', e instanceof Error ? e.message : String(e));
     }
-    return out;
-  }
-
-  function switchUnit(u: 'in' | 'cm') {
-    if (u === unit) return;
-    const current = toCm();
-    setUnit(u);
-    show(current || stored, u);
   }
 
   async function save() {
-    const m = toCm();
-    if (!m) return;
+    if (status !== 'ready' || savingNow.current || !active.current || !requests.isFocused()) return;
+    let measurements: Measurements;
+    try {
+      measurements = mergeMeasurementValues(stored, values, unit);
+    } catch (e) {
+      Alert.alert('Check your numbers', e instanceof Error ? e.message : String(e));
+      return;
+    }
+    savingNow.current = true;
     setSaving(true);
-    try { await saveMeasurements(m); setStored(m); router.back(); }
-    catch (e) { Alert.alert('Could not save', e instanceof Error ? e.message : String(e)); }
-    finally { setSaving(false); }
+    const request = ++saveRequest.current;
+    const saveVisit = requests.begin('save');
+    try {
+      await saveMeasurements(measurements, userId);
+      if (!active.current || request !== saveRequest.current) return;
+      setStored(measurements);
+      if (saveVisit.isFocused()) router.back();
+    } catch (e) {
+      if (!active.current || request !== saveRequest.current) return;
+      if (saveVisit.isFocused()) Alert.alert('Could not save', e instanceof Error ? e.message : String(e));
+    } finally {
+      if (active.current && request === saveRequest.current) {
+        savingNow.current = false;
+        setSaving(false);
+      }
+    }
   }
 
-  if (loading) return <Page><ActivityIndicator color={COLORS.ink} style={{ marginTop: 40 }} /></Page>;
+  if (status === 'loading') return (
+    <Page>
+      <ActivityIndicator color={COLORS.ink} style={{ marginTop: 40 }} />
+      <Text style={{ color: COLORS.muted, textAlign: 'center', marginTop: 12 }}>Loading your measurements…</Text>
+    </Page>
+  );
+  if (status === 'error') return (
+    <Page>
+      <Heading title="Could not load measurements" sub="Your saved measurements could not be loaded. Try again before making changes." />
+      <Text accessibilityRole="alert" style={{ color: COLORS.danger, lineHeight: 20 }}>{error}</Text>
+      <Button label="Retry" onPress={() => void load()} />
+      <Button label="Back" secondary onPress={() => router.back()} />
+    </Page>
+  );
   return (
     <Page>
       <Heading title="Your measurements" sub="Used only to pick sizes. Fill in what you know; you can skip any." />
@@ -75,16 +130,17 @@ export default function MeasurementsScreen() {
         <Chip label="inches" active={unit === 'in'} onPress={() => switchUnit('in')} />
         <Chip label="centimeters" active={unit === 'cm'} onPress={() => switchUnit('cm')} />
       </View>
-      {AREAS.map(a => (
-        <View key={a.key}>
-          <Field
-            label={`${a.label} (${unit})`}
-            value={values[a.key] || ''}
-            onChangeText={v => setValues({ ...values, [a.key]: v })}
-            keyboardType="decimal-pad"
-            placeholder={a.hint}
-          />
-        </View>
+      {MEASUREMENT_FIELDS.map(area => (
+        <Field
+          key={area.key}
+          label={`${area.label} (${unit})`}
+          value={values[area.key] ?? ''}
+          onChangeText={value => {
+            if (!savingNow.current) setValues(current => ({ ...current, [area.key]: value }));
+          }}
+          keyboardType="decimal-pad"
+          placeholder={area.hint}
+        />
       ))}
       <Button label="Save" onPress={() => void save()} loading={saving} />
       <Text style={{ color: COLORS.faint, fontSize: 12, textAlign: 'center', marginTop: 16 }}>Private to your account.</Text>

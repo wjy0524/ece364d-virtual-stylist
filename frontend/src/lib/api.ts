@@ -35,10 +35,14 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public detail: unknown) { super(message); }
 }
 
-export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, options: RequestInit = {}, expectedUserId?: string): Promise<T> {
   if (!base) throw new Error('Missing EXPO_PUBLIC_API_URL in frontend/.env.local');
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Please log in to continue.');
+  // A form may have started submitting just before the account changed. Never
+  // send the previous account's data with the new account's access token.
+  if (expectedUserId && session.user.id !== expectedUserId)
+    throw new Error('Your account changed. Please try again from the current account.');
   const headers = new Headers(options.headers);
   headers.set('Authorization', `Bearer ${session.access_token}`);
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type'))
@@ -58,8 +62,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   }
   return body as T;
 }
-export const getItems = async () => {
-  const result = await apiRequest<ClosetItem[] | { items: ClosetItem[] } | { data: ClosetItem[] }>('/api/items');
+export const getItems = async (expectedUserId?: string) => {
+  const result = await apiRequest<ClosetItem[] | { items: ClosetItem[] } | { data: ClosetItem[] }>('/api/items', {}, expectedUserId);
   if (Array.isArray(result)) return result;
   if (result && 'items' in result && Array.isArray(result.items)) return result.items;
   if (result && 'data' in result && Array.isArray(result.data)) return result.data;
@@ -101,23 +105,29 @@ export type RecommendationResult = {
   recommendations: Outfit[]; message: string | null;
   missing_categories: string[]; metadata_missing: string[]; occasion: string;
 };
-export function getRecommendations(occasion?: string) {
-  return apiRequest<RecommendationResult>(`/api/recommendations${occasion ? `?occasion=${encodeURIComponent(occasion)}` : ''}`);
+export function getRecommendations(occasion?: string, expectedUserId?: string) {
+  return apiRequest<RecommendationResult>(`/api/recommendations${occasion ? `?occasion=${encodeURIComponent(occasion)}` : ''}`, {}, expectedUserId);
 }
-export const getSavedOutfits = () => apiRequest<Outfit[]>('/api/recommendations/saved');
-export function saveOutfit(o: Outfit) {
+export const getSavedOutfits = (expectedUserId?: string) => apiRequest<Outfit[]>('/api/recommendations/saved', {}, expectedUserId);
+export function saveOutfit(o: Outfit, expectedUserId?: string) {
   return apiRequest<unknown>('/api/recommendations/saved', { method: 'POST', body: JSON.stringify({
     item_ids: o.items.map(i => i.id), occasion: o.occasion, explanation: o.explanation, ranking_score: o.ranking_score,
-  }) });
+  }) }, expectedUserId);
 }
-export const unsaveOutfit = (id: string) => apiRequest<null>(`/api/recommendations/saved/${encodeURIComponent(id)}`, { method: 'DELETE' });
-export function rateOutfit(o: Outfit, helpful: boolean) {
+export const unsaveOutfit = (id: string, expectedUserId?: string) => apiRequest<null>(`/api/recommendations/saved/${encodeURIComponent(id)}`, { method: 'DELETE' }, expectedUserId);
+export function rateOutfit(o: Outfit, helpful: boolean, expectedUserId?: string) {
   return apiRequest<unknown>('/api/recommendations/feedback', { method: 'POST', body: JSON.stringify({
     item_ids: o.items.map(i => i.id), occasion: o.occasion, helpful,
-  }) });
+  }) }, expectedUserId);
 }
-export function savePreferences(input: { aesthetics: string[]; preferred_fits: string[]; occasions: string[]; disliked_items: string[] }) {
-  return apiRequest<unknown>('/api/me/preferences', { method: 'PUT', body: JSON.stringify(input) });
+export type StylePreferences = {
+  aesthetics: string[];
+  preferred_fits: string[];
+  occasions: string[];
+  disliked_items: string[];
+};
+export function savePreferences(input: StylePreferences, expectedUserId?: string) {
+  return apiRequest<unknown>('/api/me/preferences', { method: 'PUT', body: JSON.stringify(input) }, expectedUserId);
 }
 
 // ---- Shopping links (W5) + size recommendation (W6) ----
@@ -143,9 +153,9 @@ export function formatPrice(p: Pick<Product, 'price' | 'currency'>) {
     return `${p.price} ${p.currency || ''}`.trim();
   }
 }
-export const getProducts = () => apiRequest<Product[]>('/api/products');
-export const getProduct = (id: string) => apiRequest<Product>(`/api/products/${encodeURIComponent(id)}`);
-export const addProduct = (url: string) => apiRequest<Product>('/api/products', { method: 'POST', body: JSON.stringify({ url }) });
+export const getProducts = (expectedUserId?: string) => apiRequest<Product[]>('/api/products', {}, expectedUserId);
+export const getProduct = (id: string, expectedUserId?: string) => apiRequest<Product>(`/api/products/${encodeURIComponent(id)}`, {}, expectedUserId);
+export const addProduct = (url: string, expectedUserId?: string) => apiRequest<Product>('/api/products', { method: 'POST', body: JSON.stringify({ url }) }, expectedUserId);
 export type ProductDetails = Partial<Pick<Product, 'name' | 'brand' | 'category' | 'price' | 'available_sizes'>>;
 export const addManualProduct = (url: string, details: ProductDetails) =>
   apiRequest<Product>('/api/products', { method: 'POST', body: JSON.stringify({ url, manual: true, ...details }) });
@@ -155,16 +165,21 @@ export function importFailure(e: unknown): string | null {
   const d = e.detail as { code?: string; message?: string } | null;
   return d && typeof d === 'object' && d.code === 'import_failed' ? d.message || 'No product details found.' : null;
 }
-export const reimportProduct = (id: string) => apiRequest<Product>(`/api/products/${encodeURIComponent(id)}/reimport`, { method: 'POST' });
-export function updateProduct(id: string, changes: ProductDetails) {
-  return apiRequest<Product>(`/api/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) });
+export const reimportProduct = (id: string, expectedUserId?: string) => apiRequest<Product>(`/api/products/${encodeURIComponent(id)}/reimport`, { method: 'POST' }, expectedUserId);
+export function updateProduct(id: string, changes: ProductDetails, expectedUserId?: string) {
+  return apiRequest<Product>(`/api/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) }, expectedUserId);
 }
-export const deleteProduct = (id: string) => apiRequest<null>(`/api/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
-export const getSizeRecommendation = (id: string) =>
-  apiRequest<SizeRecommendation>(`/api/products/${encodeURIComponent(id)}/size-recommendation`);
+export const deleteProduct = (id: string, expectedUserId?: string) => apiRequest<null>(`/api/products/${encodeURIComponent(id)}`, { method: 'DELETE' }, expectedUserId);
+export const getSizeRecommendation = (id: string, expectedUserId?: string) =>
+  apiRequest<SizeRecommendation>(`/api/products/${encodeURIComponent(id)}/size-recommendation`, {}, expectedUserId);
 
 // ---- Profile: body measurements, stored in cm ----
 export type Measurements = Partial<Record<'height' | 'chest' | 'waist' | 'hips' | 'inseam' | 'shoulders' | 'sleeve' | 'foot_length', number>>;
-export const getMe = () => apiRequest<{ email: string | null; profile: { measurements?: Measurements } | null }>('/api/me');
-export const saveMeasurements = (measurements: Measurements) =>
-  apiRequest<unknown>('/api/me', { method: 'PATCH', body: JSON.stringify({ measurements }) });
+export type CurrentUser = {
+  email: string | null;
+  profile: { measurements?: Measurements | null; display_name?: string | null } | null;
+  style_preferences: StylePreferences | null;
+};
+export const getMe = (expectedUserId?: string) => apiRequest<CurrentUser>('/api/me', {}, expectedUserId);
+export const saveMeasurements = (measurements: Measurements, expectedUserId?: string) =>
+  apiRequest<unknown>('/api/me', { method: 'PATCH', body: JSON.stringify({ measurements }) }, expectedUserId);

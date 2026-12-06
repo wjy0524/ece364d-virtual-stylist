@@ -1,53 +1,14 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Button, COLORS, Heading, Label, Page, s } from '../../components/ui';
 import { addProduct, formatPrice, getProducts, importFailure, Product } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { useScreenRequests } from '../../lib/use-screen-requests';
 import { categoryEmoji } from '../../data/sample';
 
 export default function Shopping() {
   const { session, loading: authLoading } = useAuth();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [url, setUrl] = useState('');
-  const [adding, setAdding] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    if (!session) return;
-    setLoading(true);
-    try { setProducts(await getProducts()); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setLoading(false); }
-  }, [session?.access_token]);
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
-
-  async function add() {
-    let link = url.trim();
-    if (!link) return;
-    if (!/^https?:\/\//i.test(link)) link = `https://${link}`;
-    Keyboard.dismiss();
-    setAdding(true); setError('');
-    try {
-      const saved = await addProduct(link);
-      setUrl('');
-      setProducts(prev => [saved, ...prev]);
-      router.push({ pathname: '/product', params: { id: saved.id } });
-    } catch (e) {
-      const failed = importFailure(e);
-      if (failed) {
-        Alert.alert("Couldn't get details from this store", `${failed}\n\nAdd them yourself?`, [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Add manually', onPress: () => { setUrl(''); router.push({ pathname: '/add-product', params: { url: link } }); } },
-        ]);
-        return;
-      }
-      const msg = e instanceof Error ? e.message : String(e);
-      setError(msg.includes('422') ? "That doesn't look like a web link." : msg);
-    } finally { setAdding(false); }
-  }
-
   if (authLoading) return <Page safeTop><ActivityIndicator /></Page>;
   if (!session) {
     return (
@@ -56,6 +17,79 @@ export default function Shopping() {
         <Button label="Create account or log in" onPress={() => router.push('/auth')} />
       </Page>
     );
+  }
+  return <AccountShopping key={session.user.id} userId={session.user.id} />;
+}
+
+function AccountShopping({ userId }: { userId: string }) {
+  const requests = useScreenRequests();
+  const addPending = useRef(false);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [url, setUrl] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    if (!requests.isFocused()) return;
+    const request = requests.begin('load');
+    setLoading(true);
+    try {
+      const result = await getProducts(userId);
+      if (request.isFocused()) { setProducts(result); setError(''); }
+    } catch (e) {
+      if (request.isFocused()) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (request.isFocused()) setLoading(false);
+    }
+  }, [requests, userId]);
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => requests.invalidate('load');
+  }, [load, requests]));
+
+  async function add() {
+    if (!requests.isFocused() || addPending.current) return;
+    let link = url.trim();
+    if (!link) return;
+    if (!/^https?:\/\//i.test(link)) link = `https://${link}`;
+    addPending.current = true;
+    const request = requests.begin('add');
+    Keyboard.dismiss();
+    setAdding(true); setError('');
+    try {
+      const saved = await addProduct(link, userId);
+      if (!request.isCurrent()) return;
+      // A list requested before this import completed must not remove the new item.
+      requests.invalidate('load');
+      setLoading(false);
+      setUrl('');
+      setProducts(prev => [saved, ...prev.filter(product => product.id !== saved.id)]);
+      if (request.isFocused()) router.push({ pathname: '/product', params: { id: saved.id } });
+    } catch (e) {
+      if (!request.isCurrent()) return;
+      const failed = importFailure(e);
+      if (failed) {
+        if (request.isFocused()) {
+          Alert.alert("Couldn't get details from this store", `${failed}\n\nAdd them yourself?`, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Add manually', onPress: () => {
+              if (!request.isFocused()) return;
+              setUrl('');
+              router.push({ pathname: '/add-product', params: { url: link } });
+            } },
+          ]);
+        } else {
+          setError(failed);
+        }
+        return;
+      }
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg.includes('422') ? "That doesn't look like a web link." : msg);
+    } finally {
+      addPending.current = false;
+      if (request.isCurrent()) setAdding(false);
+    }
   }
 
   return (
@@ -95,7 +129,7 @@ export default function Shopping() {
           </View>
         ) : null}
         {products.map(p => (
-          <Pressable key={p.id} onPress={() => router.push({ pathname: '/product', params: { id: p.id } })} style={({ pressed }) => [s.row, { justifyContent: 'flex-start', gap: 14 }, pressed && { opacity: 0.6 }]}>
+          <Pressable key={p.id} onPress={() => { if (requests.isFocused()) router.push({ pathname: '/product', params: { id: p.id } }); }} style={({ pressed }) => [s.row, { justifyContent: 'flex-start', gap: 14 }, pressed && { opacity: 0.6 }]}>
             <View style={{ width: 64, aspectRatio: 3 / 4, backgroundColor: COLORS.surface, borderRadius: 4, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
               {p.image_url
                 ? <Image source={{ uri: p.image_url }} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} resizeMode="cover" />

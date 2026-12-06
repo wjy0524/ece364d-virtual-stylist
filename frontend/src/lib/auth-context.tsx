@@ -9,15 +9,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
-    supabase.auth.getSession().then(({ data, error }) => {
+    let receivedAuthEvent = false;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!active) return;
+      receivedAuthEvent = true;
+      setSession(next);
+      setLoading(false);
+    });
+    supabase.auth.getSession().then(({ data, error }) => {
+      // A newer login/logout event takes precedence over this startup read.
+      if (!active || receivedAuthEvent) return;
       if (error) console.warn('Session restore:', error.message);
       setSession(data.session);
       setLoading(false);
-    }).catch(e => { if (active) { console.warn('Session restore:', e); setLoading(false); } });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => {
-      if (active) { setSession(next); setLoading(false); }
-    });
+    }).catch(e => { if (active && !receivedAuthEvent) { console.warn('Session restore:', e); setLoading(false); } });
     return () => { active = false; subscription.unsubscribe(); };
   }, []);
   return <AuthContext.Provider value={{ session, loading }}>{children}</AuthContext.Provider>;

@@ -4,40 +4,56 @@ import { useFocusEffect, router } from 'expo-router';
 import { Button, Chip, COLORS, Heading, Label, Page, s } from '../../components/ui';
 import { apiBase, ClosetItem, getItems } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { useScreenRequests } from '../../lib/use-screen-requests';
 import { categoryEmoji, samples } from '../../data/sample';
 
 const filters = ['all', 'top', 'bottom', 'layer', 'dress', 'shoes', 'accessory'];
 
 export default function Closet() {
   const { session, loading: authLoading } = useAuth();
+  if (authLoading) return <Page safeTop><ActivityIndicator /></Page>;
+  if (!session) return <GuestCloset />;
+  return <AccountCloset key={session.user.id} userId={session.user.id} />;
+}
+
+function GuestCloset() {
+  const [showDemo, setShowDemo] = useState(false);
+  return (
+    <Page safeTop>
+      <Heading eyebrow="Closet" title="Your closet, private to you" sub="Sign in to save photos of your clothes." />
+      <Button label="Create account or log in" onPress={() => router.push('/auth')} />
+      <Pressable onPress={() => setShowDemo(!showDemo)} style={{ marginTop: 18 }}>
+        <Text style={{ color: COLORS.muted, textAlign: 'center', textDecorationLine: 'underline' }}>{showDemo ? 'Hide sample closet' : 'Preview a sample closet'}</Text>
+      </Pressable>
+      {showDemo ? samples.map(x => <Text key={x.id} style={s.row}>{x.emoji}  {x.name}</Text>) : null}
+    </Page>
+  );
+}
+
+function AccountCloset({ userId }: { userId: string }) {
+  const requests = useScreenRequests();
   const [items, setItems] = useState<ClosetItem[]>([]);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
-  const [showDemo, setShowDemo] = useState(false);
 
   const load = useCallback(async () => {
-    if (!session) return;
+    if (!requests.isFocused()) return;
+    const request = requests.begin('load');
     setLoading(true); setError('');
-    try { setItems(await getItems()); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setLoading(false); }
-  }, [session?.access_token]);
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
-
-  if (authLoading) return <Page safeTop><ActivityIndicator /></Page>;
-  if (!session) {
-    return (
-      <Page safeTop>
-        <Heading eyebrow="Closet" title="Your closet, private to you" sub="Sign in to save photos of your clothes." />
-        <Button label="Create account or log in" onPress={() => router.push('/auth')} />
-        <Pressable onPress={() => setShowDemo(!showDemo)} style={{ marginTop: 18 }}>
-          <Text style={{ color: COLORS.muted, textAlign: 'center', textDecorationLine: 'underline' }}>{showDemo ? 'Hide sample closet' : 'Preview a sample closet'}</Text>
-        </Pressable>
-        {showDemo ? samples.map(x => <Text key={x.id} style={s.row}>{x.emoji}  {x.name}</Text>) : null}
-      </Page>
-    );
-  }
+    try {
+      const result = await getItems(userId);
+      if (request.isFocused()) setItems(result);
+    } catch (e) {
+      if (request.isFocused()) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (request.isFocused()) setLoading(false);
+    }
+  }, [requests, userId]);
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => requests.invalidate('load');
+  }, [load, requests]));
 
   const visible = items.filter(i => filter === 'all' || i.category === filter);
   return (
@@ -47,7 +63,7 @@ export default function Closet() {
           <Label>{items.length} {items.length === 1 ? 'piece' : 'pieces'}</Label>
           <Text style={[s.title, { marginTop: 6 }]}>Closet</Text>
         </View>
-        <Pressable onPress={() => router.push('/add-item')} style={({ pressed }) => [{ backgroundColor: COLORS.ink, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 }, pressed && { opacity: 0.7 }]}>
+        <Pressable onPress={() => { if (requests.isFocused()) router.push('/add-item'); }} style={({ pressed }) => [{ backgroundColor: COLORS.ink, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 }, pressed && { opacity: 0.7 }]}>
           <Text style={{ color: COLORS.white, fontWeight: '600', fontSize: 14 }}>+ Add</Text>
         </Pressable>
       </View>
@@ -76,7 +92,7 @@ export default function Closet() {
         {visible.map(item => {
           const url = item.signed_image_url || item.image_signed_url || item.image_url;
           return (
-            <Pressable key={item.id} onPress={() => router.push({ pathname: '/item-details', params: { id: item.id } })} style={({ pressed }) => [{ width: '48%' }, pressed && { opacity: 0.75 }]}>
+            <Pressable key={item.id} onPress={() => { if (requests.isFocused()) router.push({ pathname: '/item-details', params: { id: item.id } }); }} style={({ pressed }) => [{ width: '48%' }, pressed && { opacity: 0.75 }]}>
               <View style={{ aspectRatio: 3 / 4, backgroundColor: COLORS.surface, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
                 {url ? <Image source={{ uri: url }} style={{position:'absolute',top:0,left:0,right:0,bottom:0}} resizeMode="cover" /> : <Text style={{ fontSize: 44 }}>{categoryEmoji[item.category] || '👚'}</Text>}
               </View>

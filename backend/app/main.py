@@ -33,8 +33,16 @@ async def lifespan(app: FastAPI):
         classifier_task.cancel()
 
 
-app = FastAPI(title="Virtual Stylist API", version="0.1.0", lifespan=lifespan)
-
+app = FastAPI(
+    title="Virtual Stylist API",
+    version="0.1.0",
+    lifespan=lifespan,
+    telemetry={
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+    },
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,

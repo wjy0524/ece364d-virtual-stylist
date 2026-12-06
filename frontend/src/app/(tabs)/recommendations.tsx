@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Button, Chip, COLORS, Heading, Label, Page, s } from '../../components/ui';
@@ -7,6 +7,7 @@ import {
   getRecommendations, getSavedOutfits, Outfit, rateOutfit, RecommendationResult, saveOutfit, unsaveOutfit,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { useScreenRequests } from '../../lib/use-screen-requests';
 
 const OCCASIONS = ['All', 'Everyday', 'Work', 'Formal', 'Weekend', 'Going out'];
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -52,71 +53,6 @@ function OutfitCard({ outfit, saved, rating, busy, onSave, onRate }: {
 
 export default function Recommendations() {
   const { session, loading: authLoading } = useAuth();
-  const [occasion, setOccasion] = useState('All');
-  const [data, setData] = useState<RecommendationResult | null>(null);
-  const [saved, setSaved] = useState<Outfit[]>([]);
-  const [ratings, setRatings] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [busyId, setBusyId] = useState('');
-
-  const load = useCallback(async () => {
-    if (!session) return;
-    setLoading(true);
-    setError('');
-    try {
-      const [result, savedLooks] = await Promise.all([
-        getRecommendations(occasion === 'All' ? undefined : occasion),
-        getSavedOutfits(),
-      ]);
-      setData(result);
-      setSaved(savedLooks);
-      // Restore thumbs-up/down from earlier visits.
-      setRatings(prev => ({
-        ...prev,
-        ...Object.fromEntries(result.recommendations.filter(o => o.feedback != null).map(o => [o.id, o.feedback as boolean])),
-      }));
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [session?.access_token, occasion]);
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
-
-  const isSaved = (o: Outfit) => saved.some(x => x.id === o.id);
-
-  async function toggleSave(o: Outfit) {
-    setBusyId(o.id);
-    setError('');
-    try {
-      if (isSaved(o)) {
-        await unsaveOutfit(o.id);
-        setSaved(list => list.filter(x => x.id !== o.id));
-      } else {
-        await saveOutfit(o);
-        setSaved(list => [o, ...list]);
-      }
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusyId('');
-    }
-  }
-
-  async function rate(o: Outfit, helpful: boolean) {
-    setBusyId(o.id);
-    setError('');
-    try {
-      await rateOutfit(o, helpful);
-      setRatings(prev => ({ ...prev, [o.id]: helpful }));
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusyId('');
-    }
-  }
-
   if (authLoading) return <Page safeTop><ActivityIndicator /></Page>;
   if (!session) {
     return (
@@ -126,10 +62,123 @@ export default function Recommendations() {
       </Page>
     );
   }
+  return <AccountRecommendations key={session.user.id} userId={session.user.id} />;
+}
+
+function AccountRecommendations({ userId }: { userId: string }) {
+  const requests = useScreenRequests();
+  const pendingIds = useRef(new Set<string>());
+  const savedRevision = useRef(0);
+  const ratingsRevision = useRef(0);
+  const [occasion, setOccasion] = useState('All');
+  const [data, setData] = useState<RecommendationResult | null>(null);
+  const [saved, setSaved] = useState<Outfit[]>([]);
+  const [ratings, setRatings] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+
+  const load = useCallback(async () => {
+    if (!requests.isFocused()) return;
+    const request = requests.begin('load');
+    const savedAtStart = savedRevision.current;
+    const ratingsAtStart = ratingsRevision.current;
+    setLoading(true);
+    setError('');
+    try {
+      const [result, savedLooks] = await Promise.all([
+        getRecommendations(occasion === 'All' ? undefined : occasion, userId),
+        getSavedOutfits(userId),
+      ]);
+      if (!request.isFocused()) return;
+      setData(result);
+      // Older reads must not undo a save or rating completed while loading.
+      if (savedRevision.current === savedAtStart) setSaved(savedLooks);
+      if (ratingsRevision.current === ratingsAtStart) {
+        setRatings(prev => ({
+          ...prev,
+          ...Object.fromEntries(result.recommendations.filter(o => o.feedback != null).map(o => [o.id, o.feedback as boolean])),
+        }));
+      }
+    } catch (e) {
+      if (request.isFocused()) setError(message(e));
+    } finally {
+      if (request.isFocused()) setLoading(false);
+    }
+  }, [requests, userId, occasion]);
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => requests.invalidate('load');
+  }, [load, requests]));
+
+  const isSaved = (o: Outfit) => saved.some(x => x.id === o.id);
+
+  function changeOccasion(next: string) {
+    if (!requests.isFocused() || next === occasion) return;
+    requests.invalidate('load');
+    setData(null);
+    setError('');
+    setLoading(true);
+    setOccasion(next);
+  }
+
+  function beginMutation(id: string) {
+    if (!requests.isFocused() || pendingIds.current.has(id)) return null;
+    pendingIds.current.add(id);
+    setBusyIds(previous => new Set(previous).add(id));
+    setError('');
+    return requests.begin(`outfit:${id}`);
+  }
+
+  function finishMutation(id: string) {
+    pendingIds.current.delete(id);
+    setBusyIds(previous => {
+      const next = new Set(previous);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  async function toggleSave(o: Outfit) {
+    const request = beginMutation(o.id);
+    if (!request) return;
+    try {
+      if (isSaved(o)) {
+        await unsaveOutfit(o.id, userId);
+        if (!request.isCurrent()) return;
+        savedRevision.current += 1;
+        setSaved(list => list.filter(x => x.id !== o.id));
+      } else {
+        await saveOutfit(o, userId);
+        if (!request.isCurrent()) return;
+        savedRevision.current += 1;
+        setSaved(list => [o, ...list.filter(item => item.id !== o.id)]);
+      }
+    } catch (e) {
+      if (request.isCurrent()) setError(message(e));
+    } finally {
+      if (request.isCurrent()) finishMutation(o.id);
+    }
+  }
+
+  async function rate(o: Outfit, helpful: boolean) {
+    const request = beginMutation(o.id);
+    if (!request) return;
+    try {
+      await rateOutfit(o, helpful, userId);
+      if (!request.isCurrent()) return;
+      ratingsRevision.current += 1;
+      setRatings(prev => ({ ...prev, [o.id]: helpful }));
+    } catch (e) {
+      if (request.isCurrent()) setError(message(e));
+    } finally {
+      if (request.isCurrent()) finishMutation(o.id);
+    }
+  }
 
   const outfits = data?.recommendations ?? [];
   const card = (o: Outfit, key: string) => (
-    <OutfitCard key={key} outfit={o} saved={isSaved(o)} rating={ratings[o.id]} busy={busyId === o.id}
+    <OutfitCard key={key} outfit={o} saved={isSaved(o)} rating={ratings[o.id]} busy={busyIds.has(o.id)}
       onSave={() => void toggleSave(o)} onRate={helpful => void rate(o, helpful)} />
   );
 
@@ -137,7 +186,7 @@ export default function Recommendations() {
     <Page safeTop>
       <Heading eyebrow="Outfits" title="Looks for you" sub="Built from pieces you actually own." />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
-        {OCCASIONS.map(o => <Chip key={o} label={o} active={occasion === o} onPress={() => setOccasion(o)} />)}
+        {OCCASIONS.map(o => <Chip key={o} label={o} active={occasion === o} onPress={() => changeOccasion(o)} />)}
       </View>
 
       {loading ? <ActivityIndicator color={COLORS.ink} /> : null}
@@ -163,7 +212,7 @@ export default function Recommendations() {
         <View style={s.card}>
           <Text style={{ fontSize: 17, fontWeight: '500', color: COLORS.ink }}>No complete looks yet</Text>
           <Text style={{ color: COLORS.muted, marginTop: 8 }}>{data.message || 'Add clothing to your closet to get outfit recommendations.'}</Text>
-          <Button label="+ Upload Clothing" onPress={() => router.push('/add-item')} />
+          <Button label="+ Upload Clothing" onPress={() => { if (requests.isFocused()) router.push('/add-item'); }} />
         </View>
       ) : null}
 
